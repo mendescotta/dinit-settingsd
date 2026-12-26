@@ -13,6 +13,16 @@ use std::time::Duration;
 
 const IDLE_SECS: u64 = 60;
 
+fn usage_error(text: &str) -> ! {
+    eprintln!("dinit-settingsd: {text}");
+    std::process::exit(2);
+}
+
+fn value(args: &mut impl Iterator<Item = String>, option: &str) -> String {
+    args.next()
+        .unwrap_or_else(|| usage_error(&format!("{option} needs a value")))
+}
+
 fn main() -> zbus::Result<()> {
     let mut root = PathBuf::from("/");
     let mut session = false;
@@ -22,15 +32,16 @@ fn main() -> zbus::Result<()> {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--root" => root = PathBuf::from(args.next().expect("--root needs a path")),
-            "--bus" => session = args.next().as_deref() == Some("session"),
+            "--root" => root = PathBuf::from(value(&mut args, "--root")),
+            "--bus" => match value(&mut args, "--bus").as_str() {
+                "system" => session = false,
+                "session" => session = true,
+                other => usage_error(&format!("unknown bus {other}")),
+            },
             "--no-auth" => no_auth = true,
             "--persist" => persist = true,
             "--read-only" => read_only = true,
-            "--ntp-service" => {
-                let svc = args.next().expect("--ntp-service needs a service name");
-                timedate::set_ntp_override(svc);
-            }
+            "--ntp-service" => timedate::set_ntp_override(value(&mut args, "--ntp-service")),
             "--version" => {
                 println!("dinit-settingsd {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
@@ -42,16 +53,12 @@ fn main() -> zbus::Result<()> {
                 );
                 return Ok(());
             }
-            other => {
-                eprintln!("unknown argument {other}");
-                std::process::exit(2);
-            }
+            other => usage_error(&format!("unknown argument {other}")),
         }
     }
     let test_mode = root.as_path() != std::path::Path::new("/");
     if (test_mode || no_auth) && !session {
-        eprintln!("--root/--no-auth are only allowed with --bus session");
-        std::process::exit(2);
+        usage_error("--root/--no-auth are only allowed with --bus session");
     }
     let ctx = Arc::new(Ctx {
         root,
