@@ -11,18 +11,18 @@ interfaces, different init handling. Both own the same D-Bus names, so install o
 
 ## Install
 
-From the voidlab binary repository (x86_64 glibc):
+There is no package yet; build it from source. On Void:
 
 ```sh
-printf 'repository=https://github.com/mendescotta/voidlab/releases/download/repo\nbestmatching=true\n' |
-    sudo tee /etc/xbps.d/20-voidlab.conf
-sudo xbps-install -S dinit-settingsd    # accept the voidlab signing key
+sudo xbps-install -S git cargo gcc dbus polkit tzdata dinit
+git clone https://github.com/mendescotta/dinit-settingsd
+cd dinit-settingsd
+cargo build --release --locked
 ```
 
-From source (needs `rust`, `cargo`; runtime `dbus`, `polkit`, `tzdata`, `dinit`):
+Then install it:
 
 ```sh
-cargo build --release
 sudo install -Dm755 target/release/dinit-settingsd /usr/libexec/dinit-settingsd
 sudo install -Dm755 target/release/dinit-settingsctl /usr/bin/dinit-settingsctl
 sudo install -Dm644 man/dinit-settingsd.8 /usr/share/man/man8/dinit-settingsd.8
