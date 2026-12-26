@@ -25,8 +25,22 @@ pub fn atomic_write(path: &Path, data: &str) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// The text of a file, or "" if it is missing or cannot be read. Never write
+/// a file back from this; use `read_existing` for that.
 pub fn read(path: &Path) -> String {
-    fs::read_to_string(path).unwrap_or_default()
+    read_existing(path).unwrap_or_default()
+}
+
+/// The text of a file, or "" only if it does not exist.
+pub fn read_existing(path: &Path) -> io::Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(io::Error::new(
+            e.kind(),
+            format!("cannot read {}: {e}", path.display()),
+        )),
+        text => text,
+    }
 }
 
 fn unquote(v: &str) -> String {
@@ -90,7 +104,7 @@ pub fn env_get(path: &Path, key: &str) -> Option<String> {
 /// Only uncommented assignments are replaced; a missing key is appended.
 /// Returns Ok(true) if the file content changed.
 pub fn env_set(path: &Path, key: &str, value: Option<&str>) -> io::Result<bool> {
-    let old = read(path);
+    let old = read_existing(path)?;
     let mut out = Vec::new();
     let mut done = false;
     for line in old.lines() {
@@ -168,5 +182,15 @@ mod tests {
         let p = d.path().join("sub/machine-info");
         env_set(&p, "CHASSIS", Some("laptop")).unwrap();
         assert_eq!(read(&p), "CHASSIS=laptop\n");
+    }
+
+    #[test]
+    fn env_set_leaves_a_file_it_cannot_read() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("rc.conf");
+        let old = b"# caf\xe9\nTIMEZONE=UTC\nHARDWARECLOCK=UTC\n";
+        fs::write(&p, old).unwrap();
+        assert!(env_set(&p, "KEYMAP", Some("us")).is_err());
+        assert_eq!(fs::read(&p).unwrap(), old);
     }
 }
