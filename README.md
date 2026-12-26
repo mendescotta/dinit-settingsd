@@ -44,7 +44,8 @@ talks to it. Requires a running `dbus` and `polkit`.
 `/etc/rc.conf` (KEYMAP, TIMEZONE if set) and `/etc/X11/xorg.conf.d/*keyboard.conf`; dinit-void's early
 boot reads the hostname and `rc.conf` keymap from these.
 
-NTP is a dinit service: enabling links `/etc/dinit.d/<svc>` into `/etc/dinit.d/boot.d/` and runs
+NTP is a dinit service from any of dinit's directories (`/etc/dinit.d`, `/run/dinit.d`,
+`/usr/local/lib/dinit.d`, `/lib/dinit.d`): enabling links it into `/etc/dinit.d/boot.d/` and runs
 `dinitctl --system start <svc>` so it takes effect now; disabling unlinks it and stops it. The link is
 what persists, so a `dinitctl` failure is reported on stderr but does not undo it. `ntp-services=` in
 `/etc/dinit-settingsd.conf` sets the order (default `chronyd`).
