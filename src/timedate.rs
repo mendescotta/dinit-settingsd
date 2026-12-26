@@ -156,6 +156,9 @@ pub fn set_timezone(root: &Path, tz: &str) -> Result<(), String> {
     if !target.is_file() {
         return Err(format!("Invalid time zone '{tz}'"));
     }
+    let rc = files::path(root, "/etc/rc.conf");
+    // Fail before the link changes, not between the two.
+    files::read_existing(&rc).map_err(|e| e.to_string())?;
     let link = files::path(root, "/etc/localtime");
     let tmp = files::path(
         root,
@@ -164,7 +167,6 @@ pub fn set_timezone(root: &Path, tz: &str) -> Result<(), String> {
     let _ = std::fs::remove_file(&tmp);
     symlink(format!("{ZONEINFO}/{tz}"), &tmp).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &link).map_err(|e| e.to_string())?;
-    let rc = files::path(root, "/etc/rc.conf");
     if files::env_get(&rc, "TIMEZONE").is_some() {
         files::env_set(&rc, "TIMEZONE", Some(tz)).map_err(|e| e.to_string())?;
     }
@@ -181,7 +183,7 @@ pub fn local_rtc(root: &Path) -> bool {
 
 pub fn set_local_rtc(root: &Path, local: bool) -> std::io::Result<()> {
     let p = files::path(root, "/etc/adjtime");
-    let old = files::read(&p);
+    let old = files::read_existing(&p)?;
     let mut lines: Vec<String> = old.lines().map(String::from).collect();
     while lines.len() < 3 {
         lines.push(match lines.len() {
@@ -507,5 +509,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ntp_candidates(d.path()), vec!["ntpd", "chronyd"]);
+    }
+
+    #[test]
+    fn adjtime_that_cannot_be_read_is_kept() {
+        let d = root();
+        let p = d.path().join("etc/adjtime");
+        let old = b"1.5 1700000000 0.0\n1700000000\nUTC\n\xff\n";
+        fs::write(&p, old).unwrap();
+        assert!(set_local_rtc(d.path(), true).is_err());
+        assert_eq!(fs::read(&p).unwrap(), old);
+    }
+
+    #[test]
+    fn timezone_is_not_changed_when_rc_conf_cannot_be_read() {
+        let d = root();
+        set_timezone(d.path(), "UTC").unwrap();
+        fs::write(d.path().join("etc/rc.conf"), b"# \xe9\nTIMEZONE=UTC\n").unwrap();
+        assert!(set_timezone(d.path(), "Europe/Tallinn").is_err());
+        assert_eq!(timezone(d.path()), "UTC");
     }
 }
