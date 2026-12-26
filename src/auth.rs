@@ -23,7 +23,10 @@ impl Ctx {
 }
 
 pub fn io_err(e: std::io::Error) -> fdo::Error {
-    fdo::Error::Failed(e.to_string())
+    match e.kind() {
+        std::io::ErrorKind::InvalidInput => fdo::Error::InvalidArgs(e.to_string()),
+        _ => fdo::Error::Failed(e.to_string()),
+    }
 }
 
 pub async fn check(
