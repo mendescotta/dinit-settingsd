@@ -227,8 +227,13 @@ fn ntp_synchronized() -> bool {
     rc >= 0 && rc != libc::TIME_ERROR && (t.status & libc::STA_UNSYNC) == 0
 }
 
-fn run(cmd: &str, args: &[&str]) {
-    let _ = Command::new(cmd).args(args).status();
+/// The change is already made; a machine without a hardware clock is fine.
+fn hwclock(option: &str) {
+    match Command::new("hwclock").arg(option).status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("dinit-settingsd: hwclock {option}: {status}"),
+        Err(e) => eprintln!("dinit-settingsd: hwclock: {e}"),
+    }
 }
 
 #[interface(name = "org.freedesktop.timedate1")]
@@ -313,9 +318,9 @@ impl Timedate {
         set_local_rtc(&self.0.root, local_rtc).map_err(io_err)?;
         if !self.0.test_mode {
             if fix_system {
-                run("hwclock", &["--systz"]);
+                hwclock("--systz");
             } else {
-                run("hwclock", &["--systohc"]);
+                hwclock("--systohc");
             }
         }
         self.local_r_t_c_changed(&em).await?;
@@ -382,7 +387,7 @@ impl Timedate {
             if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } != 0 {
                 return Err(io_err(std::io::Error::last_os_error()));
             }
-            run("hwclock", &["--systohc"]);
+            hwclock("--systohc");
         }
         self.time_u_sec_changed(&em).await?;
         Ok(())
