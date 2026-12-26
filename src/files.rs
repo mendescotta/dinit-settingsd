@@ -18,11 +18,18 @@ pub fn atomic_write(path: &Path, data: &str) -> io::Result<()> {
         path.file_name().and_then(|n| n.to_str()).unwrap_or("tmp"),
         std::process::id()
     ));
-    let mut f = fs::File::create(&tmp)?;
+    let result = write_new(&tmp, data, mode).and_then(|()| fs::rename(&tmp, path));
+    if result.is_err() {
+        remove(&tmp)?;
+    }
+    result
+}
+
+fn write_new(path: &Path, data: &str, mode: u32) -> io::Result<()> {
+    let mut f = fs::File::create(path)?;
     f.write_all(data.as_bytes())?;
-    f.sync_all()?;
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(mode))?;
-    fs::rename(&tmp, path)
+    f.set_permissions(fs::Permissions::from_mode(mode))?;
+    f.sync_all()
 }
 
 /// Remove a file that may not exist.
