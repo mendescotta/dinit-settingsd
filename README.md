@@ -1,7 +1,7 @@
 # dinit-settingsd
 
 `org.freedesktop.hostname1`, `timedate1` and `locale1` D-Bus services for Void Linux on dinit
-(the [dinit-void](https://github.com/mendescotta/voidlab) stack), so GNOME, Cinnamon, KDE and COSMIC
+(the [dinit-void](https://github.com/mendescotta/dinit-void) stack), so GNOME, Cinnamon, KDE and COSMIC
 settings panels can change the hostname, timezone, NTP, RTC mode, locale and keyboard layout without
 systemd. One bus-activated daemon that exits after 60 s idle, plus `timedatectl`, `hostnamectl` and
 `localectl` wrappers.
