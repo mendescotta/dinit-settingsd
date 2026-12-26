@@ -25,6 +25,17 @@ pub fn atomic_write(path: &Path, data: &str) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// Remove a file that may not exist.
+pub fn remove(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io::Error::new(
+            e.kind(),
+            format!("cannot remove {}: {e}", path.display()),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// The text of a file, or "" if it is missing or cannot be read. Never write
 /// a file back from this; use `read_existing` for that.
 pub fn read(path: &Path) -> String {

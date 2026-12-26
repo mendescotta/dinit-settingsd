@@ -163,8 +163,7 @@ pub fn set_x11(
         .iter()
         .all(|s| s.is_empty())
     {
-        let _ = std::fs::remove_file(&p);
-        return Ok(());
+        return files::remove(&p).map_err(|e| e.to_string());
     }
     let mut s = String::from(
         "# Written by dinit-settingsd\n\nSection \"InputClass\"\n\tIdentifier \"keyboard\"\n\tMatchIsKeyboard \"on\"\n",

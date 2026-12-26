@@ -210,7 +210,7 @@ impl Hostname {
         }
         let p = files::path(&self.0.root, "/etc/hostname");
         if hostname.is_empty() {
-            let _ = std::fs::remove_file(&p);
+            files::remove(&p).map_err(io_err)?;
         } else {
             files::atomic_write(&p, &format!("{hostname}\n")).map_err(io_err)?;
         }
