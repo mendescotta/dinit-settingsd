@@ -122,16 +122,34 @@ pub fn env_get(path: &Path, key: &str) -> Option<String> {
 }
 
 /// Set (Some) or remove (None) KEY in a shell-style KEY=VALUE file.
-/// Only uncommented assignments are replaced; a missing key is appended.
 /// Returns Ok(true) if the file content changed.
 pub fn env_set(path: &Path, key: &str, value: Option<&str>) -> io::Result<bool> {
+    env_set_all(path, &[(key, value)])
+}
+
+/// Make all changes in one write, or none of them.
+pub fn env_set_all(path: &Path, changes: &[(&str, Option<&str>)]) -> io::Result<bool> {
+    let old = read_existing(path)?;
+    let mut new = old.clone();
+    for (key, value) in changes {
+        new = with_value(&new, key, *value)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+    }
+    if new == old {
+        return Ok(false);
+    }
+    atomic_write(path, &new)?;
+    Ok(true)
+}
+
+/// Only uncommented assignments are replaced; a missing key is appended.
+fn with_value(old: &str, key: &str, value: Option<&str>) -> io::Result<String> {
     if value.is_some_and(|v| v.contains(char::is_control)) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("Invalid value for {key}"),
         ));
     }
-    let old = read_existing(path)?;
     let mut out = Vec::new();
     let mut done = false;
     for line in old.lines() {
@@ -140,10 +158,7 @@ pub fn env_set(path: &Path, key: &str, value: Option<&str>) -> io::Result<bool> 
             if !quotes_balanced(raw) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    format!(
-                        "refusing to modify {}: {key} is not a simple assignment",
-                        path.display()
-                    ),
+                    format!("{key} is not a simple assignment"),
                 ));
             }
             if let (Some(v), false) = (value, done) {
@@ -161,14 +176,7 @@ pub fn env_set(path: &Path, key: &str, value: Option<&str>) -> io::Result<bool> 
     if !new.is_empty() {
         new.push('\n');
     }
-    if new == old {
-        return Ok(false);
-    }
-    if new.is_empty() && !path.exists() {
-        return Ok(false);
-    }
-    atomic_write(path, &new)?;
-    Ok(true)
+    Ok(new)
 }
 
 #[cfg(test)]
