@@ -7,9 +7,9 @@ mod timedate;
 
 use auth::Ctx;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const IDLE_SECS: u64 = 60;
 
@@ -65,9 +65,9 @@ fn main() -> zbus::Result<()> {
         no_auth,
         read_only,
         test_mode,
+        started: Instant::now(),
         last_activity: AtomicU64::new(0),
     });
-    ctx.touch();
 
     async_io::block_on(async {
         let b = if session {
@@ -92,12 +92,7 @@ fn main() -> zbus::Result<()> {
             .await?;
         loop {
             async_io::Timer::after(Duration::from_secs(5)).await;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            if !persist && now.saturating_sub(ctx.last_activity.load(Ordering::Relaxed)) > IDLE_SECS
-            {
+            if !persist && ctx.idle_secs() > IDLE_SECS {
                 return Ok(());
             }
         }
