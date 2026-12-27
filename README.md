@@ -11,18 +11,18 @@ interfaces, different init handling. Both own the same D-Bus names, so install o
 
 ## Install
 
-From the voidlab binary repository (x86_64 glibc):
+There is no package yet; build it from source. On Void:
 
 ```sh
-printf 'repository=https://github.com/mendescotta/voidlab/releases/download/repo\nbestmatching=true\n' |
-    sudo tee /etc/xbps.d/20-voidlab.conf
-sudo xbps-install -S dinit-settingsd    # accept the voidlab signing key
+sudo xbps-install -S git cargo gcc dbus polkit tzdata dinit
+git clone https://github.com/mendescotta/dinit-settingsd
+cd dinit-settingsd
+cargo build --release --locked
 ```
 
-From source (needs `rust`, `cargo`; runtime `dbus`, `polkit`, `tzdata`, `dinit`):
+Then install it:
 
 ```sh
-cargo build --release
 sudo install -Dm755 target/release/dinit-settingsd /usr/libexec/dinit-settingsd
 sudo install -Dm755 target/release/dinit-settingsctl /usr/bin/dinit-settingsctl
 sudo install -Dm644 man/dinit-settingsd.8 /usr/share/man/man8/dinit-settingsd.8
@@ -44,7 +44,8 @@ talks to it. Requires a running `dbus` and `polkit`.
 `/etc/rc.conf` (KEYMAP, TIMEZONE if set) and `/etc/X11/xorg.conf.d/*keyboard.conf`; dinit-void's early
 boot reads the hostname and `rc.conf` keymap from these.
 
-NTP is a dinit service: enabling links `/etc/dinit.d/<svc>` into `/etc/dinit.d/boot.d/` and runs
+NTP is a dinit service from any of dinit's directories (`/etc/dinit.d`, `/run/dinit.d`,
+`/usr/local/lib/dinit.d`, `/lib/dinit.d`): enabling links it into `/etc/dinit.d/boot.d/` and runs
 `dinitctl --system start <svc>` so it takes effect now; disabling unlinks it and stops it. The link is
 what persists, so a `dinitctl` failure is reported on stderr but does not undo it. `ntp-services=` in
 `/etc/dinit-settingsd.conf` sets the order (default `chronyd`).

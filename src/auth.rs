@@ -8,22 +8,32 @@ pub struct Ctx {
     pub no_auth: bool,
     pub read_only: bool,
     pub test_mode: bool,
+    pub started: std::time::Instant,
     pub last_activity: std::sync::atomic::AtomicU64,
 }
 
 impl Ctx {
     pub fn touch(&self) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        self.last_activity
-            .store(now, std::sync::atomic::Ordering::Relaxed);
+        self.last_activity.store(
+            self.started.elapsed().as_secs(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    /// Seconds since the last use, on a clock that SetTime does not change.
+    pub fn idle_secs(&self) -> u64 {
+        let last = self
+            .last_activity
+            .load(std::sync::atomic::Ordering::Relaxed);
+        self.started.elapsed().as_secs().saturating_sub(last)
     }
 }
 
 pub fn io_err(e: std::io::Error) -> fdo::Error {
-    fdo::Error::Failed(e.to_string())
+    match e.kind() {
+        std::io::ErrorKind::InvalidInput => fdo::Error::InvalidArgs(e.to_string()),
+        _ => fdo::Error::Failed(e.to_string()),
+    }
 }
 
 pub async fn check(

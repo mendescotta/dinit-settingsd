@@ -88,14 +88,14 @@ pub fn set_locale(root: &Path, items: &[String], verify: bool) -> Result<(), Str
         }
     }
     let p = files::path(root, "/etc/locale.conf");
-    for k in LOCALE_KEYS {
-        let v = kv
-            .iter()
-            .find(|(kk, _)| kk == k)
-            .map(|(_, v)| v.as_str())
-            .filter(|v| !v.is_empty());
-        files::env_set(&p, k, v).map_err(|e| e.to_string())?;
-    }
+    let changes: Vec<_> = LOCALE_KEYS
+        .iter()
+        .map(|k| {
+            let v = kv.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.as_str());
+            (*k, v.filter(|v| !v.is_empty()))
+        })
+        .collect();
+    files::env_set_all(&p, &changes).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -163,8 +163,7 @@ pub fn set_x11(
         .iter()
         .all(|s| s.is_empty())
     {
-        let _ = std::fs::remove_file(&p);
-        return Ok(());
+        return files::remove(&p).map_err(|e| e.to_string());
     }
     let mut s = String::from(
         "# Written by dinit-settingsd\n\nSection \"InputClass\"\n\tIdentifier \"keyboard\"\n\tMatchIsKeyboard \"on\"\n",

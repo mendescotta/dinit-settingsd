@@ -11,6 +11,13 @@ use zbus::{fdo, interface, Connection};
 pub struct Timedate(pub Arc<Ctx>);
 
 const NTP_DEFAULT: &[&str] = &["chronyd"];
+/// Where dinit(8) looks for the services of the system, in this order.
+const SERVICE_DIRS: [&str; 4] = [
+    "/etc/dinit.d",
+    "/run/dinit.d",
+    "/usr/local/lib/dinit.d",
+    "/lib/dinit.d",
+];
 const ZONEINFO: &str = "/usr/share/zoneinfo";
 
 static NTP_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -43,7 +50,15 @@ fn ntp_candidates(root: &Path) -> Vec<String> {
 pub fn installed_ntp(root: &Path) -> Option<String> {
     ntp_candidates(root)
         .into_iter()
-        .find(|s| files::path(root, &format!("/etc/dinit.d/{s}")).exists())
+        .find(|s| service_file(root, s).is_some())
+}
+
+/// The file dinit reads for a service, as seen from inside `root`.
+fn service_file(root: &Path, svc: &str) -> Option<String> {
+    SERVICE_DIRS
+        .iter()
+        .map(|dir| format!("{dir}/{svc}"))
+        .find(|file| files::path(root, file).is_file())
 }
 
 /// An NTP service is enabled when it is linked into `/etc/dinit.d/boot.d`, the directory the `boot`
@@ -94,14 +109,16 @@ pub fn set_ntp_with(
         }
     };
     if on {
-        let svc =
-            installed_ntp(root).ok_or_else(|| std::io::Error::other("no NTP service installed"))?;
+        let (svc, file) = ntp_candidates(root)
+            .into_iter()
+            .find_map(|s| service_file(root, &s).map(|file| (s, file)))
+            .ok_or_else(|| std::io::Error::other("no NTP service installed"))?;
         let link = files::path(root, &format!("/etc/dinit.d/boot.d/{svc}"));
         if link.symlink_metadata().is_err() {
             if let Some(dir) = link.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            symlink(format!("/etc/dinit.d/{svc}"), &link)?;
+            symlink(file, &link)?;
         }
         note(ctl("start", &svc));
     } else {
@@ -210,8 +227,13 @@ fn ntp_synchronized() -> bool {
     rc >= 0 && rc != libc::TIME_ERROR && (t.status & libc::STA_UNSYNC) == 0
 }
 
-fn run(cmd: &str, args: &[&str]) {
-    let _ = Command::new(cmd).args(args).status();
+/// The change is already made; a machine without a hardware clock is fine.
+fn hwclock(option: &str) {
+    match Command::new("hwclock").arg(option).status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("dinit-settingsd: hwclock {option}: {status}"),
+        Err(e) => eprintln!("dinit-settingsd: hwclock: {e}"),
+    }
 }
 
 #[interface(name = "org.freedesktop.timedate1")]
@@ -296,9 +318,9 @@ impl Timedate {
         set_local_rtc(&self.0.root, local_rtc).map_err(io_err)?;
         if !self.0.test_mode {
             if fix_system {
-                run("hwclock", &["--systz"]);
+                hwclock("--systz");
             } else {
-                run("hwclock", &["--systohc"]);
+                hwclock("--systohc");
             }
         }
         self.local_r_t_c_changed(&em).await?;
@@ -365,7 +387,7 @@ impl Timedate {
             if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } != 0 {
                 return Err(io_err(std::io::Error::last_os_error()));
             }
-            run("hwclock", &["--systohc"]);
+            hwclock("--systohc");
         }
         self.time_u_sec_changed(&em).await?;
         Ok(())
@@ -485,6 +507,30 @@ mod tests {
         let calls = RefCell::new(Vec::new());
         assert!(set_ntp_with(d.path(), true, &recording(&calls)).is_err());
         assert!(calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn services_are_found_in_every_dinit_directory() {
+        let d = root();
+        fs::remove_file(d.path().join("etc/dinit.d/chronyd")).unwrap();
+        let calls = RefCell::new(Vec::new());
+        for dir in [
+            "/lib/dinit.d",
+            "/usr/local/lib/dinit.d",
+            "/run/dinit.d",
+            "/etc/dinit.d",
+        ] {
+            let service = files::path(d.path(), dir).join("chronyd");
+            files::atomic_write(&service, "type = process\n").unwrap();
+            assert_eq!(installed_ntp(d.path()).as_deref(), Some("chronyd"));
+            set_ntp_with(d.path(), true, &recording(&calls)).unwrap();
+            assert_eq!(
+                fs::read_link(d.path().join("etc/dinit.d/boot.d/chronyd")).unwrap(),
+                Path::new(dir).join("chronyd"),
+                "dinit takes the first directory that has the service"
+            );
+            set_ntp_with(d.path(), false, &recording(&calls)).unwrap();
+        }
     }
 
     #[test]
